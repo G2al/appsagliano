@@ -48,7 +48,16 @@ class EditTrip extends EditRecord
         $filiale = Filiale::query()->with(['platform', 'prices', 'goodsType.dischargeBonuses'])->findOrFail($data['filiale_id']);
         $vehicle = Vehicle::query()->findOrFail($data['vehicle_id']);
         $date = Carbon::parse($data['date']);
-        $tripOrder = $calculator->resolveTripOrder((int) $data['user_id'], $date, excludeTripId: $this->record->id);
+        // Il numero viaggio (1deg, 2deg, ...) NON va piu' ricalcolato ad ogni
+        // modifica: cambia SOLO quando il revisionatore lo riordina
+        // esplicitamente in scheda bordero (vedi TripScheduleEditor). Se
+        // venisse ricalcolato qui, modificare un campo qualsiasi potrebbe
+        // spostare involontariamente l'ordine (e quindi il prezzo da
+        // listino) di un viaggio senza che nessuno l'abbia deciso. Se per
+        // qualche motivo non era mai stato impostato, lo si calcola solo
+        // la prima volta.
+        $tripOrder = $this->record->trip_order
+            ?? $calculator->resolveTripOrder((int) $data['user_id'], $date, excludeTripId: $this->record->id);
         $scarichi = (int) ($data['scarichi'] ?? 0);
 
         $extras = $calculator->resolveAutomaticExtras($filiale, $date);

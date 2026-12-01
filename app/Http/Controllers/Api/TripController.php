@@ -197,7 +197,12 @@ class TripController extends Controller
         $vehicle = Vehicle::query()->findOrFail($validated['vehicle_id']);
 
         $calculator = app(TripPriceCalculator::class);
-        $tripOrder = $calculator->resolveTripOrder($trip->user_id, $date, excludeTripId: $trip->id);
+        // Il numero viaggio non si ricalcola piu' automaticamente qui: si
+        // cambia solo con il riordino esplicito in scheda bordero, mai come
+        // effetto collaterale della modifica di un altro campo. Se per
+        // qualche motivo non era mai stato impostato, lo si calcola solo
+        // la prima volta.
+        $tripOrder = $trip->trip_order ?? $calculator->resolveTripOrder($trip->user_id, $date, excludeTripId: $trip->id);
         $scarichi = (int) ($validated['scarichi'] ?? 0);
 
         $extras = $calculator->resolveAutomaticExtras($filiale, $date);

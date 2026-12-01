@@ -5,9 +5,12 @@ namespace App\Livewire;
 use App\Filament\Resources\TripResource;
 use App\Models\DriverMonthlyAdjustment;
 use App\Models\DriverMonthlySalary;
+use App\Models\Filiale;
 use App\Models\Trip;
 use App\Models\TripExportBatch;
 use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\TripPriceCalculator;
 use App\Support\BuildsMonthlyTripSchedule;
 use App\Support\DriverTripListExcelExporter;
 use Filament\Notifications\Notification;
@@ -271,6 +274,94 @@ class TripScheduleEditor extends Component
     public function editUrl(int $tripId): string
     {
         return TripResource::getUrl('edit', ['record' => $tripId]);
+    }
+
+    public function moveTripEarlier(int $tripId): void
+    {
+        $this->swapTripOrder($tripId, -1);
+    }
+
+    public function moveTripLater(int $tripId): void
+    {
+        $this->swapTripOrder($tripId, 1);
+    }
+
+    /**
+     * Sposta ESPLICITAMENTE un viaggio di una posizione (prima o dopo) tra
+     * quelli dello stesso autista nello stesso giorno: scambia il "numero
+     * viaggio" con quello adiacente e ricalcola il prezzo di entrambi dal
+     * listino, dato che dipende proprio da quel numero. E' l'UNICO modo in
+     * cui la sequenza puo' cambiare: mai come effetto collaterale di
+     * un'altra modifica.
+     */
+    private function swapTripOrder(int $tripId, int $direction): void
+    {
+        $user = Auth::user();
+
+        if (! $user instanceof User || ! $user->canReviewBordero()) {
+            abort(403);
+        }
+
+        $trip = Trip::query()->where('user_id', $this->userId)->findOrFail($tripId);
+
+        $siblings = Trip::query()
+            ->where('user_id', $this->userId)
+            ->whereDate('date', $trip->date)
+            ->orderBy('trip_order')
+            ->get();
+
+        $index = $siblings->search(fn (Trip $t) => $t->id === $trip->id);
+        $swapIndex = $index + $direction;
+
+        if ($index === false || $swapIndex < 0 || $swapIndex >= $siblings->count()) {
+            return;
+        }
+
+        $other = $siblings->get($swapIndex);
+
+        $tripOrder = $trip->trip_order;
+        $otherOrder = $other->trip_order;
+
+        $trip->update(['trip_order' => $otherOrder]);
+        $other->update(['trip_order' => $tripOrder]);
+
+        $this->recomputeTripPricing($trip);
+        $this->recomputeTripPricing($other);
+
+        Notification::make()->title('Sequenza aggiornata')->success()->send();
+    }
+
+    /**
+     * Ricalcola prezzo e guadagno di un viaggio dal listino, usando il suo
+     * trip_order ATTUALE (gia' salvato) senza toccarlo: va chiamato solo
+     * dopo che il numero viaggio e' stato esplicitamente cambiato altrove.
+     */
+    private function recomputeTripPricing(Trip $trip): void
+    {
+        $calculator = app(TripPriceCalculator::class);
+        $filiale = Filiale::query()->with(['platform', 'prices', 'goodsType.dischargeBonuses'])->find($trip->filiale_id);
+        $vehicle = Vehicle::query()->find($trip->vehicle_id);
+
+        if (! $filiale || ! $vehicle) {
+            return;
+        }
+
+        $extras = $calculator->resolveAutomaticExtras($filiale, $trip->date);
+        $extrasTotal = $calculator->resolveExtrasAmount($extras);
+
+        $vehicleDayPosition = $calculator->resolveVehicleDayPosition($vehicle->id, $trip->date, excludeTripId: $trip->id);
+        $priorSequence = $calculator->resolveVehicleDaySequence($vehicle->id, $trip->date, excludeTripId: $trip->id);
+        $ruleOverride = $calculator->resolveRuleOverride($vehicle, $filiale, $vehicleDayPosition, $priorSequence);
+
+        $basePrice = $ruleOverride['price'] ?? $calculator->resolvePrice($filiale, $trip->trip_order);
+        $ownerPrice = $ruleOverride['owner_price'] ?? $calculator->resolveOwnerPrice($filiale, $trip->trip_order, (int) $trip->scarichi);
+
+        $trip->update([
+            'price' => $basePrice,
+            'owner_price' => $ownerPrice !== null ? round($ownerPrice + $extrasTotal, 2) : null,
+        ]);
+
+        $trip->extras()->sync($extras->pluck('id'));
     }
 
     public function render()

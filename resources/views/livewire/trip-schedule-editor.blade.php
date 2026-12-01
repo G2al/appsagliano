@@ -128,13 +128,33 @@
                                     @if ($canSelect) wire:click="toggleTripSelection({{ $trip->id }})" title="Clicca per selezionare/deselezionare per l'esportazione" @endif
                                 >
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="text-xs text-gray-500 dark:text-gray-400">N. bordero {{ $trip->delivery_note_number }}</span>
-                                        @if ($isSelected)
-                                            <span class="text-xs font-semibold text-primary-600 dark:text-white">✓ selezionato</span>
-                                        @endif
-                                        @if ($isLockedForMe)
-                                            <span class="text-xs text-gray-400" title="Esportato il {{ $trip->export_locked_at?->format('d/m/Y H:i') }}">🔒</span>
-                                        @endif
+                                        <span class="text-xs text-gray-500 dark:text-gray-400">
+                                            {{ $trip->trip_order }}&deg; &middot; N. bordero {{ $trip->delivery_note_number }}
+                                        </span>
+                                        <div class="flex items-center gap-1">
+                                            @if ($canSelect)
+                                                <button
+                                                    type="button"
+                                                    onclick="event.stopPropagation()"
+                                                    wire:click="moveTripEarlier({{ $trip->id }})"
+                                                    title="Sposta prima"
+                                                    class="text-xs text-gray-400 hover:text-primary-600"
+                                                >&uarr;</button>
+                                                <button
+                                                    type="button"
+                                                    onclick="event.stopPropagation()"
+                                                    wire:click="moveTripLater({{ $trip->id }})"
+                                                    title="Sposta dopo"
+                                                    class="text-xs text-gray-400 hover:text-primary-600"
+                                                >&darr;</button>
+                                            @endif
+                                            @if ($isSelected)
+                                                <span class="text-xs font-semibold text-primary-600 dark:text-white">✓ selezionato</span>
+                                            @endif
+                                            @if ($isLockedForMe)
+                                                <span class="text-xs text-gray-400" title="Esportato il {{ $trip->export_locked_at?->format('d/m/Y H:i') }}">🔒</span>
+                                            @endif
+                                        </div>
                                     </div>
                                     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
                                         <span class="font-medium">{{ $trip->filiale ? "{$trip->filiale->codice} - {$trip->filiale->name}" : 'N/D' }}</span>
