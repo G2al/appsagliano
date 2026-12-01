@@ -57,3 +57,81 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## Anagrafica destinazioni (branch adv-logistica)
+
+Nel pannello: **Impostazioni > Destinazioni**. La gestione segue i permessi del
+modulo Viaggi, come le Piattaforme. Nel form Viaggi gli indirizzi salvati sono
+suggeriti nel campo destinazione; resta possibile scrivere un indirizzo libero.
+Le tappe vengono salvate come stringhe, nell'ordine inserito: modificare o
+eliminare un'anagrafica non modifica i viaggi gia registrati.
+
+### Installazione / aggiornamento
+
+Eseguire nella directory del backend, dopo avere aggiornato il branch:
+
+```bash
+php artisan optimize:clear
+php artisan filament:clear-cached-components
+php artisan migrate --force
+php artisan db:seed --class=DestinationSeeder --force
+php artisan optimize
+php artisan filament:cache-components
+```
+
+Il comando di seed indicato esegue **solo DestinationSeeder**. Non serve
+rieseguire DatabaseSeeder o i seeder dei dati demo. Il seeder inserisce 36
+destinazioni dalle foto di novembre 2026, elimina le sovrapposizioni fra foto
+e usa una chiave sorgente stabile per preservare le successive correzioni.
+Gli indirizzi poco leggibili o incompleti hanno `needs_review: true` e `notes`
+con il dettaglio da confermare nel gestionale. Non sono stati verificati con
+un servizio geografico; il calcolo mantiene gli stati `calculated`, `estimated`
+e `unavailable` gia previsti.
+
+### Contratto API per il frontend
+
+Tutte le chiamate richiedono autenticazione Sanctum e onboarding completato.
+
+- `GET /api/destinations`: array JSON completo, ordinato per nome.
+- `GET /api/destinations?search=Roma`: ricerca per nome, comune o via; restituisce
+  lo stesso array, senza paginazione. Nessun risultato restituisce `[]`.
+- `POST /api/destinations`: disponibile per worker e admin, salva una nuova
+  destinazione. Corpo: `name` (max 100), `city` (max 80), `address` (max 150).
+  Tutti obbligatori. Risposta 201 con il record; 422 per dati non validi o
+  indirizzo gia presente nello stesso comune. Le modifiche e le eliminazioni
+  dell'anagrafica avvengono dal pannello.
+
+Esempio di record restituito (oltre ai timestamp):
+
+```json
+{
+  "id": 1,
+  "name": "Roma 1",
+  "city": "Roma",
+  "address": "Via Diego Angeli 112",
+  "full_address": "Via Diego Angeli 112, Roma, Italia",
+  "label": "Roma 1 - Via Diego Angeli 112, Roma, Italia",
+  "needs_review": false,
+  "notes": null
+}
+```
+
+Nel campo destinazioni usare un autocomplete che mostri `label` e selezioni
+`full_address` come valore. Mantenere le tappe ordinate e l'inserimento libero.
+Mostrare l'eventuale indicazione `needs_review` con le relative note. Per salvare
+un nuovo preferito, raccogliere nome, comune e via/civico, chiamare il POST e
+aggiungere `full_address` della risposta alle tappe.
+
+Gli endpoint esistenti `POST /api/trips/calculate-distance`, `POST /api/trips`
+e `PUT /api/trips/{id}` continuano a ricevere **`destinations: string[]`**:
+
+```json
+{
+  "platform_id": 1,
+  "destinations": ["Via Diego Angeli 112, Roma, Italia", "Via Ovidio 45, Pomezia, Italia"]
+}
+```
+
+Questo e il corpo minimo dell'anteprima; creazione e modifica richiedono anche
+i rispettivi campi viaggio gia previsti. Inviare gli indirizzi, non gli ID o le
+etichette. I viaggi precedenti con testo libero rimangono modificabili.

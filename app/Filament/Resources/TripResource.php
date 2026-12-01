@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Concerns\ChecksPanelModules;
 use App\Filament\Resources\TripResource\Pages;
+use App\Models\Destination;
 use App\Models\Platform;
 use App\Models\Trip;
 use App\Models\User;
@@ -25,9 +26,13 @@ class TripResource extends Resource
     protected static ?string $model = Trip::class;
 
     protected static ?string $navigationIcon = 'heroicon-o-truck';
+
     protected static ?string $navigationLabel = 'Viaggi';
+
     protected static ?string $modelLabel = 'Viaggio';
+
     protected static ?string $pluralLabel = 'Viaggi';
+
     protected static ?string $navigationGroup = 'Movimenti';
 
     public static function form(Form $form): Form
@@ -71,7 +76,7 @@ class TripResource extends Resource
                         Forms\Components\Select::make('vehicle_id')
                             ->label('Veicolo')
                             ->relationship('vehicle', 'plate')
-                            ->getOptionLabelFromRecordUsing(fn ($record) => trim(($record->plate ? $record->plate . ' - ' : '') . ($record->name ?? '')))
+                            ->getOptionLabelFromRecordUsing(fn ($record) => trim(($record->plate ? $record->plate.' - ' : '').($record->name ?? '')))
                             ->searchable()
                             ->preload()
                             ->required(),
@@ -80,6 +85,8 @@ class TripResource extends Resource
                             ->simple(
                                 Forms\Components\TextInput::make('destination')
                                     ->label('Destinazione')
+                                    ->datalist(fn () => Destination::query()->orderBy('name')->get()->pluck('full_address')->all())
+                                    ->helperText('Scegli un indirizzo salvato o scrivine uno nuovo. Gestisci i preferiti in Impostazioni > Destinazioni.')
                                     ->required()
                                     ->maxLength(255)
                             )
@@ -146,7 +153,7 @@ class TripResource extends Resource
                     ->searchable(),
                 Tables\Columns\TextColumn::make('vehicle.plate')
                     ->label('Veicolo')
-                    ->formatStateUsing(fn ($state, Trip $record) => trim(($record->vehicle?->plate ? $record->vehicle->plate . ' - ' : '') . ($record->vehicle?->name ?? '')))
+                    ->formatStateUsing(fn ($state, Trip $record) => trim(($record->vehicle?->plate ? $record->vehicle->plate.' - ' : '').($record->vehicle?->name ?? '')))
                     ->searchable(),
                 Tables\Columns\TextColumn::make('destinations')
                     ->label('Destinazioni')
@@ -201,7 +208,7 @@ class TripResource extends Resource
                     ->options(fn () => Vehicle::query()
                         ->orderBy('plate')
                         ->get()
-                        ->mapWithKeys(fn ($v) => [$v->id => trim(($v->plate ? $v->plate . ' - ' : '') . ($v->name ?? ''))])
+                        ->mapWithKeys(fn ($v) => [$v->id => trim(($v->plate ? $v->plate.' - ' : '').($v->name ?? ''))])
                         ->toArray()),
                 Tables\Filters\SelectFilter::make('user_id')
                     ->label('Autista')

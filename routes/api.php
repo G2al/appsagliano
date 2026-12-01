@@ -1,14 +1,15 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\UserDocumentController;
-use App\Http\Controllers\Api\MovementController;
+use App\Http\Controllers\Api\DestinationController;
 use App\Http\Controllers\Api\MaintenanceController;
+use App\Http\Controllers\Api\MovementController;
 use App\Http\Controllers\Api\PlatformController;
 use App\Http\Controllers\Api\StationCardController;
 use App\Http\Controllers\Api\StationController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\TripController;
+use App\Http\Controllers\Api\UserDocumentController;
 use App\Http\Controllers\Api\VehicleController;
 use App\Http\Controllers\Api\VerificationController;
 use Illuminate\Support\Facades\Route;
@@ -47,6 +48,8 @@ Route::middleware(['auth:sanctum', 'onboarded'])->group(function () {
     Route::put('/maintenances/{maintenance}', [MaintenanceController::class, 'update']);
 
     Route::get('/platforms', [PlatformController::class, 'index']);
+    Route::get('/destinations', [DestinationController::class, 'index']);
+    Route::post('/destinations', [DestinationController::class, 'store']);
     Route::get('/trips', [TripController::class, 'index']);
     Route::get('/trips/schedule', [TripController::class, 'schedule']);
     Route::post('/trips', [TripController::class, 'store']);
