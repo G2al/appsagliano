@@ -89,8 +89,8 @@ class AuditLogResource extends Resource
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Chiudi')
                     ->modalContent(function (Activity $record) {
-                        $old = collect($record->properties['old'] ?? [])->map(fn ($v, $k) => "{$k}: " . json_encode($v))->implode("\n");
-                        $new = collect($record->properties['attributes'] ?? [])->map(fn ($v, $k) => "{$k}: " . json_encode($v))->implode("\n");
+                        $old = collect($record->properties['old'] ?? [])->map(fn ($v, $k) => "{$k}: " . self::readableValue($v))->implode("\n");
+                        $new = collect($record->properties['attributes'] ?? [])->map(fn ($v, $k) => "{$k}: " . self::readableValue($v))->implode("\n");
 
                         return new \Illuminate\Support\HtmlString(
                             '<div class="space-y-2 text-sm"><div><strong>Prima:</strong><pre class="whitespace-pre-wrap">' . e($old ?: '—') . '</pre></div>'
@@ -128,5 +128,35 @@ class AuditLogResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return false;
+    }
+
+    /**
+     * Converte un valore grezzo delle properties dell'activity log in
+     * testo leggibile: niente piu' virgolette/escaping JSON ne' date
+     * ISO illeggibili.
+     */
+    private static function readableValue(mixed $value): string
+    {
+        if ($value === null) {
+            return 'vuoto';
+        }
+
+        if (is_bool($value)) {
+            return $value ? 'si' : 'no';
+        }
+
+        if (is_array($value)) {
+            return empty($value) ? 'vuoto' : implode(', ', array_map(fn ($item) => self::readableValue($item), $value));
+        }
+
+        if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2})?/', $value)) {
+            try {
+                return \Illuminate\Support\Carbon::parse($value)->format('d/m/Y H:i');
+            } catch (\Throwable) {
+                return $value;
+            }
+        }
+
+        return (string) $value;
     }
 }

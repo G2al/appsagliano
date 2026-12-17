@@ -7,19 +7,16 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class DriverTripListExcelExporter
 {
-    /**
-     * Colonne di ogni "blocco viaggio", stessa logica della Scheda bordero
-     * a schermo: un blocco per ogni viaggio del giorno, affiancati in
-     * orizzontale invece che un elenco con una riga per viaggio.
-     */
-    private const BLOCK_HEADERS = ['N. Bordero', 'Filiale', 'Guadagno (€)', 'Targa'];
+    private const VAT_PERCENTAGE = 22;
 
     /**
+     * Elenco "piatto" (una riga per viaggio + righe sotto per gli extra),
+     * come il file Excel storico gia' in uso dall'autista.
+     *
      * @param  Collection<int, Trip>  $trips
      */
     public static function build(User $driver, int $listNumber, Collection $trips): Spreadsheet
@@ -28,79 +25,98 @@ class DriverTripListExcelExporter
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Lista ' . $listNumber);
 
-        $sheet->setCellValue('B1', $driver->company ?: 'Societa\' non indicata');
-        $sheet->getStyle('B1')->getFont()->setBold(true)->setSize(16);
+        $sheet->setCellValue('D1', $driver->company ?: 'Societa\' non indicata');
+        $sheet->getStyle('D1')->getFont()->setBold(true)->setSize(16);
 
-        $sheet->setCellValue('B2', $driver->full_name);
-        $sheet->getStyle('B2')->getFont()->setBold(true)->setSize(12);
+        $sheet->setCellValue('D2', $driver->full_name);
+        $sheet->getStyle('D2')->getFont()->setBold(true)->setSize(12);
 
-        $sheet->setCellValue('B4', 'LISTA ' . $listNumber);
-        $sheet->getStyle('B4')->getFont()->setBold(true)->setSize(14);
+        $sheet->setCellValue('D4', 'LISTA ' . $listNumber);
+        $sheet->getStyle('D4')->getFont()->setBold(true)->setSize(14);
 
-        $byDay = $trips->groupBy(fn (Trip $trip) => $trip->date->toDateString())->sortKeys();
-        $maxPerDay = max(1, (int) $byDay->map->count()->max());
+        $headerRow = 6;
+        $sheet->fromArray(['N. Bolla', 'Data', 'Codice filiale', 'Prezzo (€)', 'Targa', 'N. Viaggio'], null, 'A' . $headerRow);
+        $sheet->getStyle('A' . $headerRow . ':F' . $headerRow)->getFont()->setBold(true);
 
-        $blockWidth = count(self::BLOCK_HEADERS);
-        $firstBlockColumnIndex = 3; // colonna C: la B e' il "Giorno"
+        $row = $headerRow + 1;
+        $totaleImponibile = 0.0;
+        $viaggiCount = 0;
 
-        $groupHeaderRow = 6;
-        $columnsHeaderRow = 7;
+        foreach ($trips->sortBy(fn (Trip $trip) => $trip->date->toDateString()) as $trip) {
+            $plate = $trip->vehicle?->plate ?? 'N/D';
+            $filialeLabel = $trip->filiale ? "{$trip->filiale->codice} - {$trip->filiale->name}" : 'N/D';
+            $price = (float) ($trip->price ?? 0);
 
-        $sheet->setCellValue('B' . $groupHeaderRow, 'Giorno');
-        $sheet->mergeCells('B' . $groupHeaderRow . ':B' . $columnsHeaderRow);
-        $sheet->getStyle('B' . $groupHeaderRow)->getFont()->setBold(true);
+            $sheet->fromArray([
+                $trip->delivery_note_number,
+                $trip->date->format('d-M'),
+                $filialeLabel,
+                $price,
+                $plate,
+                $trip->trip_order,
+            ], null, 'A' . $row);
 
-        for ($slot = 0; $slot < $maxPerDay; $slot++) {
-            $startCol = $firstBlockColumnIndex + ($slot * $blockWidth);
-            $endCol = $startCol + $blockWidth - 1;
-            $startLetter = self::columnLetter($startCol);
-            $endLetter = self::columnLetter($endCol);
+            $totaleImponibile += $price;
+            $viaggiCount++;
+            $row++;
 
-            $sheet->setCellValue($startLetter . $groupHeaderRow, 'Viaggio ' . ($slot + 1));
-            $sheet->mergeCells($startLetter . $groupHeaderRow . ':' . $endLetter . $groupHeaderRow);
-            $sheet->getStyle($startLetter . $groupHeaderRow)->getFont()->setBold(true);
-            $sheet->getStyle($startLetter . $groupHeaderRow . ':' . $endLetter . $groupHeaderRow)->getFill()
-                ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('D9E1F2');
+            foreach ($trip->extrasBreakdown() as $extra) {
+                if ($extra['label'] === 'Prezzo base' || $extra['label'] === 'Supplemento scarichi') {
+                    continue;
+                }
 
-            $sheet->fromArray(self::BLOCK_HEADERS, null, $startLetter . $columnsHeaderRow);
-            $sheet->getStyle($startLetter . $columnsHeaderRow . ':' . $endLetter . $columnsHeaderRow)->getFont()->setBold(true);
-        }
+                $sheet->setCellValue('C' . $row, $extra['label']);
+                $sheet->setCellValue('D' . $row, (float) $extra['amount']);
+                $sheet->setCellValue('E' . $row, $plate);
+                $sheet->getStyle('D' . $row)->getNumberFormat()->setFormatCode('#,##0.00 "€"');
 
-        $row = $columnsHeaderRow + 1;
-        $grandTotal = 0.0;
-
-        foreach ($byDay as $dateString => $dayTrips) {
-            $sheet->setCellValue('B' . $row, \Illuminate\Support\Carbon::parse($dateString)->format('d/m'));
-
-            foreach ($dayTrips->values() as $slot => $trip) {
-                $startCol = $firstBlockColumnIndex + ($slot * $blockWidth);
-                $startLetter = self::columnLetter($startCol);
-
-                $sheet->fromArray([
-                    $trip->delivery_note_number,
-                    $trip->filiale ? "{$trip->filiale->codice} - {$trip->filiale->name}" : 'N/D',
-                    $trip->owner_price !== null ? (float) $trip->owner_price : null,
-                    $trip->vehicle?->plate ?? 'N/D',
-                ], null, $startLetter . $row);
-
-                $grandTotal += (float) ($trip->owner_price ?? 0);
+                $totaleImponibile += (float) $extra['amount'];
+                $row++;
             }
 
-            $row++;
+            if ((int) $trip->scarichi > 1) {
+                $dischargeBonus = $trip->filiale?->goodsType?->dischargeBonusForScarichi((int) $trip->scarichi);
+
+                if ($dischargeBonus !== null && $dischargeBonus > 0) {
+                    $sheet->setCellValue('C' . $row, $trip->scarichi . ' Consegne');
+                    $sheet->setCellValue('D' . $row, $dischargeBonus);
+                    $sheet->setCellValue('E' . $row, $plate);
+                    $sheet->getStyle('D' . $row)->getNumberFormat()->setFormatCode('#,##0.00 "€"');
+
+                    $totaleImponibile += $dischargeBonus;
+                    $row++;
+                }
+            }
         }
 
-        $totalRow = $row + 1;
-        $sheet->setCellValue('B' . $totalRow, 'Totale');
-        $sheet->setCellValue('C' . $totalRow, $grandTotal);
-        $sheet->getStyle('B' . $totalRow . ':C' . $totalRow)->getFont()->setBold(true);
+        $sheet->getStyle('D' . ($headerRow + 1) . ':D' . ($row - 1))->getNumberFormat()->setFormatCode('#,##0.00 "€"');
 
-        $lastColumn = self::columnLetter($firstBlockColumnIndex + ($maxPerDay * $blockWidth) - 1);
+        $row++;
+        $iva = round($totaleImponibile * self::VAT_PERCENTAGE / 100, 2);
+        $totale = $totaleImponibile + $iva;
 
-        foreach (self::columnRange('B', $lastColumn) as $column) {
+        $sheet->setCellValue('C' . $row, 'Totale Imponibile');
+        $sheet->setCellValue('D' . $row, $totaleImponibile);
+        $sheet->setCellValue('G' . $row, $viaggiCount);
+        $sheet->getStyle('C' . $row . ':D' . $row)->getFont()->setBold(true);
+        $row++;
+
+        $sheet->setCellValue('C' . $row, 'Iva');
+        $sheet->setCellValue('D' . $row, $iva);
+        $sheet->getStyle('C' . $row . ':D' . $row)->getFont()->setBold(true);
+        $row++;
+
+        $sheet->setCellValue('C' . $row, 'Totale');
+        $sheet->setCellValue('D' . $row, $totale);
+        $sheet->getStyle('C' . $row . ':D' . $row)->getFont()->setBold(true);
+
+        $sheet->getStyle('D' . ($row - 2) . ':D' . $row)->getNumberFormat()->setFormatCode('#,##0.00 "€"');
+
+        foreach (['A', 'B', 'C', 'D', 'E', 'F'] as $column) {
             $sheet->getColumnDimension($column)->setAutoSize(true);
         }
 
-        $sheet->getStyle('B1:B4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+        $sheet->getStyle('D1:D4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
 
         return $spreadsheet;
     }
@@ -112,26 +128,5 @@ class DriverTripListExcelExporter
         }, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
-    }
-
-    private static function columnLetter(int $index): string
-    {
-        return \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index);
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private static function columnRange(string $from, string $to): array
-    {
-        $fromIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($from);
-        $toIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($to);
-
-        $columns = [];
-        for ($i = $fromIndex; $i <= $toIndex; $i++) {
-            $columns[] = self::columnLetter($i);
-        }
-
-        return $columns;
     }
 }

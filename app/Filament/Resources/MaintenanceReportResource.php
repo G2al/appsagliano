@@ -81,15 +81,22 @@ class MaintenanceReportResource extends Resource
                     ->form([
                         DatePicker::make('start')
                             ->label('Dal')
-                            ->default(fn () => Carbon::now()->startOfMonth()),
+                            ->default(fn () => Carbon::now()->subMonthNoOverflow()->startOfMonth()),
                         DatePicker::make('end')
                             ->label('Al')
-                            ->default(fn () => Carbon::now()),
+                            ->default(fn () => Carbon::now()->subMonthNoOverflow()->endOfMonth()),
                     ])
                     ->default([
-                        'start' => Carbon::now()->startOfMonth()->toDateString(),
-                        'end' => Carbon::now()->toDateString(),
+                        'start' => Carbon::now()->subMonthNoOverflow()->startOfMonth()->toDateString(),
+                        'end' => Carbon::now()->subMonthNoOverflow()->endOfMonth()->toDateString(),
                     ])
+                    ->indicateUsing(function (array $data): ?string {
+                        if (! ($data['start'] ?? null) && ! ($data['end'] ?? null)) {
+                            return null;
+                        }
+
+                        return 'Periodo: dal ' . Carbon::parse($data['start'])->format('d/m/Y') . ' al ' . Carbon::parse($data['end'])->format('d/m/Y');
+                    })
                     ->query(function (Builder $query, array $data) {
                         if ($data['start'] ?? null) {
                             $query->whereDate('date', '>=', $data['start']);
@@ -108,6 +115,17 @@ class MaintenanceReportResource extends Resource
                 Tables\Filters\SelectFilter::make('supplier_id')
                     ->label('Fornitore')
                     ->options(fn () => Supplier::query()->orderBy('name')->pluck('name', 'id')->toArray()),
+            ])
+            ->headerActions([
+                Tables\Actions\Action::make('previous_month')
+                    ->label('Mese precedente')
+                    ->icon('heroicon-o-calendar')
+                    ->action(function ($livewire) {
+                        $livewire->tableFilters['date_range'] = [
+                            'start' => Carbon::now()->subMonthNoOverflow()->startOfMonth()->toDateString(),
+                            'end' => Carbon::now()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+                        ];
+                    }),
             ])
             ->actions([
                 Tables\Actions\Action::make('print_attachment')

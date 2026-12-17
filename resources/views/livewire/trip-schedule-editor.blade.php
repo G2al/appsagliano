@@ -87,13 +87,20 @@
 
     <div
         class="w-full min-w-0 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700"
-        style="contain: inline-size;"
-        x-data
-        x-on:wheel="
-            if (Math.abs($event.deltaY) <= Math.abs($event.deltaX)) return;
-            if ($el.scrollWidth <= $el.clientWidth) return;
-            $el.scrollLeft += $event.deltaY;
+        style="contain: inline-size; cursor: grab;"
+        x-data="{ isDragging: false, startX: 0, startScrollLeft: 0 }"
+        x-on:mousedown="
+            isDragging = true;
+            startX = $event.pageX;
+            startScrollLeft = $el.scrollLeft;
+            $el.style.cursor = 'grabbing';
+        "
+        x-on:mouseup.window="isDragging = false; $el.style.cursor = 'grab';"
+        x-on:mouseleave="isDragging = false; $el.style.cursor = 'grab';"
+        x-on:mousemove="
+            if (! isDragging) return;
             $event.preventDefault();
+            $el.scrollLeft = startScrollLeft - ($event.pageX - startX);
         "
     >
         <table class="min-w-full text-left text-sm">
@@ -151,8 +158,11 @@
                                             @if ($isSelected)
                                                 <span class="text-xs font-semibold text-primary-600 dark:text-white">✓ selezionato</span>
                                             @endif
-                                            @if ($isLockedForMe)
-                                                <span class="text-xs text-gray-400" title="Esportato il {{ $trip->export_locked_at?->format('d/m/Y H:i') }}">🔒</span>
+                                            @if ($trip->is_export_locked)
+                                                <span
+                                                    class="text-xs {{ $isLockedForMe ? 'text-gray-400' : 'text-amber-500' }}"
+                                                    title="{{ auth()->user()?->isAdmin() ? 'Esportato dall\'autista il ' . $trip->export_locked_at?->format('d/m/Y H:i') . ' (tu puoi comunque modificarlo)' : 'Esportato il ' . $trip->export_locked_at?->format('d/m/Y H:i') }}"
+                                                >🔒</span>
                                             @endif
                                         </div>
                                     </div>
@@ -161,6 +171,9 @@
                                         <span class="text-xs text-gray-400 dark:text-gray-500">{{ $trip->vehicle?->plate ?? 'N/D' }}</span>
                                         <span class="text-xs text-gray-400 dark:text-gray-500">{{ $trip->filiale?->platform?->name ?? 'N/D' }} &middot; {{ $trip->goods_type_label }}</span>
                                         <span class="text-xs text-gray-400 dark:text-gray-500">scarichi {{ $trip->scarichi }}</span>
+                                        @if ($trip->export_list_number)
+                                            <span class="text-xs font-semibold text-gray-500 dark:text-gray-300">Lista {{ $trip->export_list_number }}</span>
+                                        @endif
                                     </div>
                                 </td>
                                 <td class="px-2 py-2 align-top whitespace-nowrap" style="border-right: 2px solid rgba(100,116,139,0.5);">

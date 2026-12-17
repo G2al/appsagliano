@@ -254,6 +254,10 @@ class TripScheduleEditor extends Component
             'trip_ids' => $trips->pluck('id')->all(),
         ]);
 
+        Trip::query()->whereIn('id', $trips->pluck('id'))->update([
+            'export_list_number' => $listNumber,
+        ]);
+
         if (! $user->isAdmin()) {
             Trip::query()->whereIn('id', $trips->pluck('id'))->update([
                 'export_locked_by' => $user->id,

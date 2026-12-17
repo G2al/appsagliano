@@ -36,13 +36,22 @@ class ReportTrips extends Page
                 ->form([
                     DatePicker::make('start_date')
                         ->label('Dal')
-                        ->default(now()->startOfMonth())
+                        ->default(now()->subMonthNoOverflow()->startOfMonth())
                         ->required(),
                     DatePicker::make('end_date')
                         ->label('Al')
-                        ->default(now())
+                        ->default(now()->subMonthNoOverflow()->endOfMonth())
                         ->required(),
                 ]),
+            \Filament\Actions\Action::make('previous_month')
+                ->label('Mese precedente')
+                ->icon('heroicon-o-calendar')
+                ->action(function () {
+                    $this->filters = [
+                        'start_date' => now()->subMonthNoOverflow()->startOfMonth()->toDateString(),
+                        'end_date' => now()->subMonthNoOverflow()->endOfMonth()->toDateString(),
+                    ];
+                }),
         ];
     }
 

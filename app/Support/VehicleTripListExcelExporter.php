@@ -12,10 +12,15 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 class VehicleTripListExcelExporter
 {
     private const HEADERS = [
-        'N. Bolla', 'Data', 'Codice filiale', 'Scarichi', 'Extra', 'Guadagno (€)', 'Autista',
+        'N. Bolla', 'Data', 'Codice filiale', 'Scarichi', 'Guadagno (€)', 'Autista', 'Spiegazione prezzo',
     ];
 
     /**
+     * Ogni viaggio su una riga principale, con eventuali extra (serale,
+     * consegne multiple, ecc.) indicati su righe sotto, stessa logica
+     * della lista autista: cosi' si vede sempre da cosa e' composto
+     * il guadagno del veicolo, non solo il totale.
+     *
      * @param  Collection<int, Trip>  $trips
      */
     public static function build(Vehicle $vehicle, Collection $trips): Spreadsheet
@@ -40,31 +45,50 @@ class VehicleTripListExcelExporter
             ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('D9E1F2');
 
         $row = $headerRow + 1;
+        $grandTotal = 0.0;
 
         foreach ($trips as $trip) {
-            $extraLabel = $trip->extras->isNotEmpty()
-                ? $trip->extras->pluck('name')->implode(', ')
-                : '';
-
             $driverSurname = $trip->user?->surname ?? 'N/D';
+            $ownerPrice = $trip->owner_price !== null ? (float) $trip->owner_price : null;
 
             $sheet->fromArray([
                 $trip->delivery_note_number,
                 $trip->date?->format('d/m'),
                 $trip->filiale ? "{$trip->filiale->codice} - {$trip->filiale->name}" : 'N/D',
                 $trip->scarichi,
-                $extraLabel,
-                $trip->owner_price !== null ? (float) $trip->owner_price : null,
+                $ownerPrice,
                 $driverSurname,
+                $trip->ownerPriceExplanation() ?? '',
             ], null, 'B' . $row);
 
+            $grandTotal += (float) ($ownerPrice ?? 0);
             $row++;
+
+            foreach ($trip->extrasBreakdown() as $extra) {
+                if ($extra['label'] === 'Prezzo base' || $extra['label'] === 'Supplemento scarichi') {
+                    continue;
+                }
+
+                $sheet->setCellValue('D' . $row, $extra['label']);
+                $sheet->setCellValue('F' . $row, (float) $extra['amount']);
+                $row++;
+            }
+
+            if ((int) $trip->scarichi > 1) {
+                $dischargeBonus = $trip->filiale?->goodsType?->dischargeBonusForScarichi((int) $trip->scarichi);
+
+                if ($dischargeBonus !== null && $dischargeBonus > 0) {
+                    $sheet->setCellValue('D' . $row, $trip->scarichi . ' Consegne');
+                    $sheet->setCellValue('F' . $row, $dischargeBonus);
+                    $row++;
+                }
+            }
         }
 
         $totalRow = $row;
-        $sheet->setCellValue('F' . $totalRow, 'Totale');
-        $sheet->setCellValue('G' . $totalRow, (float) $trips->sum(fn (Trip $t) => (float) ($t->owner_price ?? 0)));
-        $sheet->getStyle('F' . $totalRow . ':G' . $totalRow)->getFont()->setBold(true);
+        $sheet->setCellValue('E' . $totalRow, 'Totale');
+        $sheet->setCellValue('F' . $totalRow, $grandTotal);
+        $sheet->getStyle('E' . $totalRow . ':F' . $totalRow)->getFont()->setBold(true);
 
         foreach (range('B', 'H') as $column) {
             $sheet->getColumnDimension($column)->setAutoSize(true);

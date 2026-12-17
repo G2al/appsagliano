@@ -32,6 +32,7 @@ class Trip extends Model
         'reviewed_by',
         'export_locked_by',
         'export_locked_at',
+        'export_list_number',
     ];
 
     protected $casts = [
@@ -42,11 +43,13 @@ class Trip extends Model
         'trip_order' => 'integer',
         'reviewed_at' => 'datetime',
         'export_locked_at' => 'datetime',
+        'export_list_number' => 'integer',
     ];
 
     protected $appends = [
         'is_certified',
         'is_reviewed',
+        'is_export_locked',
     ];
 
     public function user(): BelongsTo
@@ -91,6 +94,15 @@ class Trip extends Model
     public function isExportLockedFor(User $user): bool
     {
         return $this->export_locked_by !== null && (int) $this->export_locked_by === (int) $user->id;
+    }
+
+    /**
+     * A differenza di isExportLockedFor(), serve solo per mostrare lo stato
+     * all'admin (che puo' sempre modificare), non per bloccare l'accesso.
+     */
+    public function getIsExportLockedAttribute(): bool
+    {
+        return $this->export_locked_by !== null;
     }
 
     public function getIsCertifiedAttribute(): bool

@@ -30,6 +30,10 @@ class TripExportBatch extends Model
 
     public static function nextSequenceFor(int $driverId): int
     {
-        return (int) (static::query()->where('driver_id', $driverId)->max('sequence_number')) + 1;
+        return (int) (static::query()
+            ->where('driver_id', $driverId)
+            ->whereYear('created_at', now()->year)
+            ->whereMonth('created_at', now()->month)
+            ->max('sequence_number')) + 1;
     }
 }
