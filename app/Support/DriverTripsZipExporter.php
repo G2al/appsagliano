@@ -10,6 +10,8 @@ use ZipArchive;
 
 class DriverTripsZipExporter
 {
+    use BuildsMonthlyTripSchedule;
+
     private const MONTH_NAMES = [
         1 => '01-Gennaio', 2 => '02-Febbraio', 3 => '03-Marzo', 4 => '04-Aprile',
         5 => '05-Maggio', 6 => '06-Giugno', 7 => '07-Luglio', 8 => '08-Agosto',
@@ -17,10 +19,11 @@ class DriverTripsZipExporter
     ];
 
     /**
-     * Esporta i viaggi di un singolo autista, un file .xlsx per mese (solo
-     * se ci sono viaggi in quel mese), organizzati in Anno/Mese dentro lo zip.
+     * Esporta i viaggi di un singolo autista. Se $month e' indicato
+     * (formato Y-m), esporta un unico .xlsx con solo quel mese; altrimenti
+     * esporta uno zip con un file .xlsx per ogni mese che ha viaggi.
      */
-    public static function buildForDriver(User $driver): string
+    public static function buildForDriver(User $driver, ?string $month = null): string
     {
         $trips = Trip::query()
             ->with(['vehicle', 'platform', 'attachments'])
@@ -28,14 +31,15 @@ class DriverTripsZipExporter
             ->orderBy('date')
             ->get();
 
-        return self::buildZip([$driver->id => $driver], $trips);
+        return self::buildZip([$driver->id => $driver], $trips, $month);
     }
 
     /**
      * Esporta i viaggi di TUTTI gli autisti, stessa struttura a cartelle,
-     * una sottocartella per autista dentro ogni mese.
+     * una sottocartella per autista dentro ogni mese. Se $month e'
+     * indicato (formato Y-m), include solo quel mese.
      */
-    public static function buildForAllDrivers(): string
+    public static function buildForAllDrivers(?string $month = null): string
     {
         $drivers = User::query()->where('role', 'worker')->get()->keyBy('id');
 
@@ -45,23 +49,28 @@ class DriverTripsZipExporter
             ->orderBy('date')
             ->get();
 
-        return self::buildZip($drivers->all(), $trips);
+        return self::buildZip($drivers->all(), $trips, $month);
     }
 
     /**
      * @param  array<int, User>  $drivers
      * @param  Collection<int, Trip>  $trips
      */
-    private static function buildZip(array $drivers, Collection $trips): string
+    private static function buildZip(array $drivers, Collection $trips, ?string $month = null): string
     {
         $tmpPath = tempnam(sys_get_temp_dir(), 'trips_export_') . '.zip';
 
         $zip = new ZipArchive();
         $zip->open($tmpPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
 
+        if ($month !== null) {
+            $trips = $trips->filter(fn (Trip $trip) => $trip->date->format('Y-m') === $month)->values();
+        }
+
         $grouped = $trips->groupBy(fn (Trip $trip) => $trip->user_id . '|' . $trip->date->format('Y-m'));
 
         $tmpXlsxFiles = [];
+        $exporter = new self();
 
         foreach ($grouped as $key => $monthlyTrips) {
             [$userId, $yearMonth] = explode('|', $key);
@@ -71,11 +80,20 @@ class DriverTripsZipExporter
                 continue;
             }
 
-            [$year, $month] = explode('-', $yearMonth);
-            $monthLabel = self::MONTH_NAMES[(int) $month] ?? $month;
+            [$year, $monthNumber] = explode('-', $yearMonth);
+            $monthLabel = self::MONTH_NAMES[(int) $monthNumber] ?? $monthNumber;
             $driverFolder = self::sanitize($driver->full_name ?: ('autista-' . $driver->id));
 
-            $spreadsheet = TripExcelExporter::build($monthLabel . ' ' . $year, $monthlyTrips);
+            $schedule = $exporter->buildMonthlyScheduleFor($driver, $yearMonth);
+
+            $spreadsheet = TripScheduleExcelExporter::build(
+                $driver,
+                $monthLabel . ' ' . $year,
+                $schedule['days'],
+                $schedule['maxTripsPerDay'],
+                $schedule['platformTotals'],
+                $schedule['totalTrips'],
+            );
 
             $tmpXlsx = tempnam(sys_get_temp_dir(), 'trip_month_') . '.xlsx';
             (new Xlsx($spreadsheet))->save($tmpXlsx);

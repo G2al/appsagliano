@@ -4,7 +4,9 @@ namespace App\Filament\Pages;
 
 use App\Filament\Concerns\ChecksPanelModules;
 use App\Models\User;
+use App\Support\BuildsMonthlyTripSchedule;
 use App\Support\DriverTripsZipExporter;
+use App\Support\TripScheduleExcelExporter;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -14,6 +16,7 @@ use Livewire\WithPagination;
 
 class TripSchedules extends Page
 {
+    use BuildsMonthlyTripSchedule;
     use ChecksPanelModules;
     use WithPagination;
 
@@ -26,6 +29,9 @@ class TripSchedules extends Page
 
     #[Url]
     public string $search = '';
+
+    #[Url]
+    public string $exportMonth = '';
 
     public int $perPage = 10;
 
@@ -63,6 +69,25 @@ class TripSchedules extends Page
     public function exportDriver(int $userId)
     {
         $driver = User::query()->findOrFail($userId);
+        $month = $this->exportMonth ?: null;
+
+        if ($month !== null) {
+            $schedule = $this->buildMonthlyScheduleFor($driver, $month);
+
+            $spreadsheet = TripScheduleExcelExporter::build(
+                $driver,
+                self::monthLabel($month),
+                $schedule['days'],
+                $schedule['maxTripsPerDay'],
+                $schedule['platformTotals'],
+                $schedule['totalTrips'],
+            );
+
+            return TripScheduleExcelExporter::stream(
+                $spreadsheet,
+                'viaggi-' . str($driver->full_name ?: 'autista')->slug() . '-' . $month . '.xlsx'
+            );
+        }
 
         $zip = DriverTripsZipExporter::buildForDriver($driver);
 
@@ -75,13 +100,26 @@ class TripSchedules extends Page
 
     public function exportAll()
     {
-        $zip = DriverTripsZipExporter::buildForAllDrivers();
+        $month = $this->exportMonth ?: null;
+
+        $zip = DriverTripsZipExporter::buildForAllDrivers($month);
+
+        $filename = $month
+            ? 'viaggi-tutti-autisti-' . $month . '.zip'
+            : 'viaggi-tutti-autisti.zip';
 
         return response()->streamDownload(function () use ($zip) {
             echo $zip;
-        }, 'viaggi-tutti-autisti.zip', [
+        }, $filename, [
             'Content-Type' => 'application/zip',
         ]);
+    }
+
+    private static function monthLabel(string $month): string
+    {
+        $date = \Carbon\Carbon::createFromFormat('Y-m-d', $month . '-01');
+
+        return ucfirst($date->translatedFormat('F Y'));
     }
 
     /**

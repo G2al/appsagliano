@@ -22,11 +22,21 @@
                 </x-filament::input.wrapper>
 
                 @if (auth()->user()?->isAdmin())
+                    <label for="trip-schedules-export-month" class="text-sm text-gray-500 dark:text-gray-400">Mese export</label>
+                    <x-filament::input.wrapper>
+                        <x-filament::input
+                            type="month"
+                            id="trip-schedules-export-month"
+                            wire:model.live="exportMonth"
+                        />
+                    </x-filament::input.wrapper>
+
                     <x-filament::button
                         size="sm"
                         color="gray"
                         icon="heroicon-o-archive-box-arrow-down"
                         wire:click="exportAll"
+                        tooltip="{{ $exportMonth ? 'Esporta solo ' . $exportMonth : 'Esporta tutti i mesi di tutti gli autisti' }}"
                     >
                         Esporta tutti
                     </x-filament::button>
