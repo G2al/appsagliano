@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Models\User;
 use App\Filament\Widgets\MaintenancesStats;
+use App\Filament\Widgets\MaintenancesByPlatformTable;
 use App\Filament\Widgets\MaintenancesBySupplierTable;
 use App\Filament\Widgets\MaintenancesByVehicleTable;
 use App\Filament\Widgets\MaintenancesByVehicleSupplierTable;
@@ -54,6 +55,7 @@ class ReportMaintenances extends Page
             MaintenancesByVehicleSupplierTable::class,
             MaintenancesBySupplierTable::class,
             MaintenancesByVehicleTable::class,
+            MaintenancesByPlatformTable::class,
         ];
     }
 

@@ -72,7 +72,19 @@
                             @php($trip = $row['trips']->get($i))
                             @if ($trip)
                                 <td class="px-3 py-2 align-top whitespace-nowrap">
-                                    <div class="font-medium whitespace-nowrap">{{ $trip->destinations_label ?: 'N/D' }}</div>
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="font-medium whitespace-nowrap">{{ $trip->destinations_label ?: 'N/D' }}</div>
+                                        @if (auth()->user()?->isAdmin())
+                                            <button
+                                                type="button"
+                                                title="Modifica viaggio"
+                                                wire:click="mountAction('editTrip', { trip: {{ $trip->id }} })"
+                                                class="shrink-0 text-gray-400 hover:text-primary-600"
+                                            >
+                                                <x-heroicon-o-pencil-square class="h-4 w-4" />
+                                            </button>
+                                        @endif
+                                    </div>
                                     <div class="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
                                         {{ $trip->vehicle?->plate ?? 'N/D' }}
                                         @if ($trip->platform)
@@ -108,4 +120,6 @@
             </tbody>
         </table>
     </div>
+
+    <x-filament-actions::modals />
 </div>

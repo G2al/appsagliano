@@ -209,4 +209,43 @@ class TripScheduleEditorTest extends TestCase
         $component->set('month', $currentMonth)
             ->assertSee('Gaeta');
     }
+
+    public function test_admin_can_edit_a_trip_directly_from_the_schedule(): void
+    {
+        $driver = $this->makeDriverWithTrips();
+        $admin = User::factory()->create(['role' => 'admin', 'is_approved' => true]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin);
+
+        $trip = Trip::where('delivery_note_number', '101')->firstOrFail();
+
+        Livewire::test(TripScheduleEditor::class, ['userId' => $driver->id])
+            ->mountAction('editTrip', ['trip' => $trip->id])
+            ->assertActionMounted('editTrip')
+            ->set('mountedActionsData.0.goods_type', 'freschi')
+            ->set('mountedActionsData.0.delivery_note_number', '999-2')
+            ->set('mountedActionsData.0.price', '77.00')
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $trip->refresh();
+        $this->assertSame(['Gaeta'], $trip->destinations);
+        $this->assertSame('freschi', $trip->goods_type);
+        $this->assertSame('999-2', $trip->delivery_note_number);
+        $this->assertSame('77.00', $trip->price);
+    }
+
+    public function test_non_admin_cannot_see_the_edit_trip_action(): void
+    {
+        $driver = $this->makeDriverWithTrips();
+        $worker = User::factory()->create(['role' => 'worker', 'is_approved' => true, 'panel_modules' => [User::PANEL_MODULE_TRIPS]]);
+
+        $this->actingAs($worker);
+
+        $trip = Trip::where('delivery_note_number', '101')->firstOrFail();
+
+        Livewire::test(TripScheduleEditor::class, ['userId' => $driver->id])
+            ->assertActionHidden('editTrip');
+    }
 }
